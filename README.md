@@ -50,16 +50,18 @@ paying to fail; a free check of Claude Code's own "needs sign-in" list catches m
 
 | Mod | Where | What it does |
 |---|---|---|
-| `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and Inbox · Linear · Tasks · Files · Changes buttons (⌘⌥I, ⌘⌥L, ⌘⌥T), the Inbox count and each tab's Linear issue; before the buttons, dollars spent on coding agents this month (today's in brackets) and this computer's CPU and RAM |
+| `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and each tab's Linear issue. The bar holds only tabs: ones that don't fit go into a `+N` list at its end instead of scrolling, idle tabs first and tabs that need you last (the button is red while one of them does). Also owns the side panels: their keys (⌘⌥I, ⌘⌥L, ⌘⌥T) and which one each space had open |
+| `cc-rail` | right edge | Inbox · Linear · Tasks · Files · Changes as a rail of icons beside where the panel opens, with the Inbox count; hover for the name |
+| `cc-tablist` | popup | The `+N` list: every tab of the space with its full name, Linear issue and status, the ones left out of the bar first; click or Enter goes there, × closes |
 | `cc-board` | center (stack with the terminals) | One card per piece of work (agent, Linear issue and PR joined by branch) in Needs you, In progress, In review and Todo; filters by the Start dialog's folders; click selects the tab and shows Tasks, Open goes to the terminal, plus Fix CI, PR, Start and Linear |
-| `cc-inbox` | side panel | Blocked agents with their prompt, finished agents, Slack asks, failed CI on your branches' PRs (Fix CI starts Claude with `/fix-ci`), PRs that request your review directly; the standup draft at its foot |
+| `cc-inbox` | side panel | Blocked agents with their prompt, finished agents (× dismisses one until it next finishes), Slack asks, failed CI on your branches' PRs (Fix CI starts Claude with `/fix-ci`), PRs that request your review directly; the standup draft at its foot |
 | `cc-linear` | side panel | Your open Linear issues by state, each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
 | `cc-start` | dialog | Start from issue: a new worktree on Linear's branch name, next to the repo as `<repo>-<issue id>` (or a tab), Claude in plan, auto or ask-first mode, the whole issue as its first message (description and comments, read from Linear as the dialog opens: about 10 s and half a cent), and optionally move the issue to In Progress |
 | `cc-tasks` | side panel | For each tab of the shown space: goal, plan, decisions, assumptions, what's not done (from `.agents/tasks/`), plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
 | `cc-handoff` | dialog | Hand a Slack ask to an agent: a new one (plan mode) or a free one in this space, optionally searching Slack first; the message is editable |
 | `cc-standup` | pane | The standup draft as bullets: click to edit, × to drop, press-and-release on another bullet to move it there, ✦ or the box below to have Claude change one bullet or the whole draft; Undo (10 steps), Write now, Copy. Opened from the Inbox footer |
-| `cc-usage` | sidebar foot | Claude Code and Codex plan usage: a bar per limit window with its reset time; amber from 70%, red from 90%; click to refresh |
-| `cc-status` | status bar | Status bar, and the only fetcher: writes `cc.github`, `cc.snippets`, `cc.linear` and `cc.slack` to shared state |
+| `cc-usage` | sidebar foot | Claude Code and Codex plan usage: a bar per limit window with its reset time, including models with their own weekly limit (Fable); amber from 70%, red from 90%; click to refresh |
+| `cc-status` | status bar | Status bar, with dollars spent on coding agents this month (today's in brackets) and this computer's CPU and RAM; and the only fetcher: writes `cc.github`, `cc.snippets`, `cc.linear`, `cc.slack` and `cc.spend` to shared state |
 
 What it runs: `git rev-parse` once per folder, `gh pr view` for each local space's feature branch every 3 minutes,
 `gh search prs user-review-requested:@me` every 5, and `hc read` once when an agent becomes blocked. Remote spaces
@@ -90,7 +92,7 @@ Usage: Claude Code's numbers come from the usage endpoint `/usage` uses, with Cl
 Keychain (read only, never refreshed or stored), every 3 minutes, backing off to 15 after failures. Codex's come from
 the newest session log under `~/.codex/sessions`, so they update when Codex runs.
 
-Spend: `npx ccusage@latest` prices the local logs of every agent it knows (Claude Code, Codex and others) into
+Spend, in the status bar: `npx ccusage@latest` prices the local logs of every agent it knows (Claude Code, Codex and others) into
 `cc.spend`: this calendar month, with today's in brackets; hover for each agent's share. The month up to yesterday is
 read once a day (about 1 CPU-second) and only today's logs every 5 minutes (under 1). CPU and RAM come from `iostat` and `sysctl`
 every 5 seconds: CPU is all cores over the last 4 seconds, RAM is app, wired and compressed memory, turning amber and
