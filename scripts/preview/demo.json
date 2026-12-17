@@ -78,6 +78,11 @@
     "cc.usage": {
       "claude": { "at": 60, "error": null, "windows": [{ "label": "5-hour", "used": 42, "resetsAt": -7300 }, { "label": "Weekly", "used": 61, "resetsAt": -302400 }] },
       "codex": { "at": 60, "error": null, "windows": [{ "label": "Weekly", "used": 27, "resetsAt": -432000 }] }
+    },
+    "cc.spend": {
+      "day": "demo", "at": 120, "error": null,
+      "before": { "total": 1846.2, "agents": { "claude": 1502.4, "codex": 343.8 } },
+      "today": { "total": 23.4, "agents": { "claude": 19.1, "codex": 4.3 } }
     }
   },
   "standup": {
