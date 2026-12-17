@@ -18,6 +18,20 @@ async function scan(range) {
   return out;
 }
 
+// "$26,604" from 100 up, "$4.20" below.
+export const money = (n) => (n >= 100 ? `$${String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ",")}` : `$${n.toFixed(2)}`);
+const byAgent = (costs) => Object.entries(costs).filter(([, v]) => v >= 0.005).sort((a, b) => b[1] - a[1])
+  .map(([name, v]) => `${name[0].toUpperCase()}${name.slice(1)} ${money(v)}`).join(", ");
+
+// Hover text: each agent's share today and this month, when it was read, and the last failure if there was one.
+export function spendTip(sp) {
+  const read = Boolean(sp?.before && sp.today);
+  const month = read ? Object.fromEntries([...new Set([...Object.keys(sp.before.agents), ...Object.keys(sp.today.agents)])]
+    .map((k) => [k, (sp.before.agents[k] ?? 0) + (sp.today.agents[k] ?? 0)])) : {};
+  return [read && `Today: ${byAgent(sp.today.agents) || "nothing yet"}`, read && `This month: ${byAgent(month)}`,
+    sp?.at && `read by ccusage at ${new Date(sp.at).toTimeString().slice(0, 5)}`, sp?.error && `last read failed: ${sp.error}`].filter(Boolean).join(" · ");
+}
+
 // prev: the last result, whose `before` (the month up to yesterday) is kept for the rest of its day.
 export async function spend(prev) {
   const now = new Date(), day = ymd(now), from = ymd(new Date(now.getFullYear(), now.getMonth(), 1));

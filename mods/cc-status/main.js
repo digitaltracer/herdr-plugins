@@ -8,7 +8,8 @@ import { STANDUP_TIMEOUT, STANDUP_TOOLS, STANDUP_SCHEMA, ASK_SCHEMA, windowFor, 
   toBullets, toText, remember, applyEdit, askPrompt, applyAsk } from "./standup.js";
 import * as fs from "fs/promises";
 import { USAGE_EVERY, claudeUsage, codexUsage, backoff } from "./usage.js";
-import { SPEND_EVERY, spend } from "./spend.js";
+import { SPEND_EVERY, spend, money, spendTip } from "./spend.js";
+import { WINDOW, sample } from "./system.js";
 import { withDefaults, patch, loadSettings, saveSettings, inHours } from "./settings.js";
 
 // Claude Code lists connectors that need a sign-in here: a free way to know Linear or Slack isn't connected
@@ -111,8 +112,10 @@ export default class CcStatus extends View {
       if (!this.su.bullets && this.su.text) this.su.bullets = toBullets(this.su.text);
       this.publishStandup({ running: false, asking: false });
       this.tick(cx);
+      this.readSystem(cx);
     });
     cx.timer.every(60_000, (cx) => this.tick(cx));
+    cx.timer.every((WINDOW + 1) * 1000, (cx) => this.readSystem(cx));
     // `herdr-app do cc-status.linear` / `cc-status.github`: check now.
     cx.spawn(async (cx) => {
       for (;;) {
@@ -175,6 +178,18 @@ export default class CcStatus extends View {
       if (!same(next, prev)) setShared("cc.spend", next);
       this.spendBusy = false;
       cx.notify();
+    });
+  }
+
+  // CPU and memory for the status bar. Kept out of shared state, which is saved and redraws every mod on each change;
+  // no readings are taken while the window isn't shown.
+  readSystem(cx) {
+    if (this.sampling || this.settings.demo || checking() || window()?.visible === false) return;
+    this.sampling = true;
+    cx.spawn(async (cx) => {
+      const next = await sample().catch(() => null);
+      this.sampling = false;
+      if (!same(next, this.system ?? null)) { this.system = next; cx.notify(); }
     });
   }
 
@@ -567,12 +582,27 @@ export default class CcStatus extends View {
     const asks = (sl.items ?? []).filter((i) => i.kind === "ask" && !i.ticked).length;
     const slSync = sl.running ? "Slack: sweeping…" : sl.notConnected ? "Slack: not connected" : sl.error ? "Slack: failed" : sl.lastAt ? `Slack ${ago(sl.lastAt)}` : "Slack";
     const st = this.settings;
+    // Spend reads "$this month ($today today)"; a failed read keeps the last numbers and says so on hover.
+    const sp = shared("cc.spend"), spent = Boolean(sp?.before && sp.today), sys = st.demo ? shared("cc.system") : this.system;
+    const level = (hot, warm) => (hot ? t.blocked : warm ? t.working : t.muted);
+    const meter = (id, name, value, color, tip) => h_flex().id(`sys-${id}`).gap(4).items_center().tooltip(tip)
+      .child(div().text_size(10.5).text_color(t.dim).child(name))
+      .child(div().min_w(24).text_color(color).child(`${value}%`));
     return h_flex().size_full().px(14).gap(16).items_center().bg(t.chrome).border_t(1).border_color(t.border).text_size(11.8).text_color(t.muted)
       .child(label(space?.machine ? "server" : "monitor", space?.machine ?? "This computer"))
       .when(Boolean(space?.branch), (el) => el.child(label("branch", space.branch)))
       .child(h_flex().gap(6).items_center().child(div().size(6).rounded(3).bg(t.dim)).child(`${list.length} agents`)
         .when(needs > 0, (el) => el.child(div().text_color(t.blocked).child(`· ${needs} needs you`))))
       .child(div().flex_1())
+      .when(spent, (el) => el.child(h_flex().id("cc-spend").gap(4).items_center().tooltip(spendTip(sp))
+        .child(div().text_color(sp.error ? t.dim : t.foreground).child(money(sp.before.total + sp.today.total)))
+        .child(div().text_color(t.dim).child(`(${money(sp.today.total)} today)`))))
+      .when(!spent && Boolean(sp?.error), (el) => el.child(div().id("cc-spend").text_color(t.blocked).tooltip(spendTip(sp)).child("$ ?")))
+      .when(Boolean(sys), (el) => el
+        .child(meter("cpu", "CPU", sys.cpu, level(sys.cpu >= 90, sys.cpu >= 70), `All cores, averaged over the last ${WINDOW} seconds`))
+        .child(meter("ram", "RAM", sys.ram, level(sys.pressure >= 4, sys.pressure >= 2),
+          `${sys.usedGb.toFixed(1)} of ${Math.round(sys.totalGb)} GB in use (apps, wired and compressed) · memory pressure ${sys.pressure >= 4 ? "critical" : sys.pressure >= 2 ? "high" : "normal"}`)))
+      .when(spent || Boolean(sp?.error) || Boolean(sys), (el) => el.child(div().w(1).h(12).bg(t.border)))
       .when(st.slack.enabled && asks > 0, (el) => el.child(h_flex().id("cc-slack-asks").gap(4).cursor_pointer()
         .on_click(() => { run("layout.select", { stack: "panel-body", child: "inbox" }); run("layout.show", { id: "panel" }); setShared("cc.inbox.filter", "slack"); })
         .child(div().font_semibold().text_color(t.blocked).child(String(asks))).child("Slack to do")))
