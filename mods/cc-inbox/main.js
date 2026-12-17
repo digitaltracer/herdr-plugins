@@ -1,7 +1,7 @@
 // One ranked list of what needs you: blocked and finished agents, Slack asks, failed CI, review requests.
 // Agents come live from Herdr; GitHub, Slack and screen snippets from cc-status via shared state.
 
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, spaces, panes, shared, setShared, theme, run, exec, knownAgents, openOverlay } from "herdr";
 
@@ -22,6 +22,13 @@ const clock = (ms) => new Date(ms).toTimeString().slice(0, 5);
 
 const openUrl = (url) => url && exec("open", [url]);
 const CLOSED = { you: "done", sweep: "you replied", skipped: "skipped" };
+// Finished agents you dismissed: address -> the finish it was for, so the next finish shows again. cc-rail's count reads it too.
+const finish = (a) => a.since ?? a.seq;
+const dismissed = (a) => shared("cc.inbox.dismissed")?.[a.address] === finish(a);
+function dismiss(address) {
+  const kept = agents().filter((a) => a.status === "done" && (a.address === address || dismissed(a)));
+  setShared("cc.inbox.dismissed", Object.fromEntries(kept.map((a) => [a.address, finish(a)])));
+}
 const slackAction = (op, ids) => setShared("cc.slack.action", { op, ids, at: Date.now() });
 
 export default class Inbox extends View {
@@ -74,8 +81,8 @@ export default class Inbox extends View {
       if (a.status === "blocked") {
         out.push({ key: `a-${a.address}`, group: "agents", section: 0, kind: "AGENT", tone: "blocked", time, open: focus,
           title: `${a.space_name} · ${a.tab_name}`, body: snippets[a.address] || "Waiting for you", actions: [] });
-      } else if (a.status === "done") {
-        out.push({ key: `a-${a.address}`, group: "agents", section: 1, kind: "DONE", tone: "done", time, open: focus,
+      } else if (a.status === "done" && !dismissed(a)) {
+        out.push({ key: `a-${a.address}`, group: "agents", section: 1, kind: "DONE", tone: "done", time, open: focus, dismiss: () => dismiss(a.address),
           title: `${a.space_name} · ${a.tab_name} finished`, body: a.title || a.program?.name || "", actions: [] });
       }
     }
@@ -124,7 +131,11 @@ export default class Inbox extends View {
       .child(v_flex().flex_1().min_w(0).gap(3)
         .child(h_flex().gap(8).items_center()
           .child(div().flex_1().min_w(0).truncate().font_medium().child(i.title))
-          .child(div().flex_none().text_size(11).text_color(t.dim).child(since(i.time))))
+          .child(div().flex_none().text_size(11).text_color(t.dim).child(since(i.time)))
+          .when(Boolean(i.dismiss), (el) => el.child(div().id(`${i.key}-x`).flex_none().p(3).rounded(4).text_color(t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground))
+            .tooltip("Dismiss").accessibility_label(`Dismiss ${i.title}`).on_mouse_down("left", stop)
+            .on_click((_e, cx) => { cx.stop_propagation(); i.dismiss(); })
+            .child(svg("mods/pane/close.svg").size(11)))))
         .when(Boolean(i.body), (el) => el.child(div().text_size(12).text_color(t.muted).child(i.body)))
         .when(i.actions.length > 0, (el) => el.child(h_flex().mt(4).gap(6).flex_wrap().children(i.actions.map((a, n) => button(a, `${i.key}-b${n}`))))));
 
