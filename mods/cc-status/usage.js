@@ -31,9 +31,14 @@ export async function claudeUsage() {
     throw e;
   }
   const u = await res.json();
-  return [["5-hour", u.five_hour], ["Weekly", u.seven_day]]
+  const plan = [["5-hour", u.five_hour], ["Weekly", u.seven_day]]
     .filter(([, w]) => w && Number.isFinite(Number(w.utilization)))
     .map(([name, w]) => ({ label: name, used: clamp(w.utilization), resetsAt: ms(w.resets_at) }));
+  // Models with a weekly limit of their own (Fable).
+  const models = (u.limits ?? [])
+    .filter((l) => l.kind === "weekly_scoped" && l.scope?.model?.display_name && Number.isFinite(Number(l.percent)))
+    .map((l) => ({ label: `${l.scope.model.display_name} weekly`, used: clamp(l.percent), resetsAt: ms(l.resets_at) }));
+  return [...plan, ...models];
 }
 
 // The newest rate-limit record in the newest Codex session of the past week; null when there's none.

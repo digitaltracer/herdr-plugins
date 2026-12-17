@@ -6,7 +6,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { shared, setShared, theme, run } from "herdr";
 
 const AGENTS = [{ key: "claude", name: "Claude" }, { key: "codex", name: "Codex" }];
-const ROW = 44, HEAD = 22, PAD = 20, GAP = 8;
+const ROW = 44, HEAD = 22, PAD = 20, GAP = 8, BAR_GAP = 6;
 
 // "resets in 25m", "resets at 14:20" (today), "resets on Mon 02:29" (another day).
 function resets(at) {
@@ -31,7 +31,10 @@ export default class Usage extends View {
     const shown = AGENTS.filter((a) => data[a.key]?.windows?.length || data[a.key]?.error);
 
     // The block fits its rows: grow or shrink it when an agent's limits appear or go.
-    const height = shown.length ? PAD + GAP * (shown.length - 1) + shown.reduce((h, a) => h + HEAD + (data[a.key].windows?.length ?? 0) * ROW, 0) : 0;
+    const height = shown.length ? PAD + GAP * (shown.length - 1) + shown.reduce((h, a) => {
+      const bars = data[a.key].windows?.length ?? 0;
+      return h + HEAD + bars * ROW + Math.max(0, bars - 1) * BAR_GAP;
+    }, 0) : 0;
     if (height !== this.height) {
       this.height = height;
       cx.spawn(async () => { run("layout.resize", { id: "usage", px: Math.max(height, 1) }); });
@@ -55,6 +58,6 @@ export default class Usage extends View {
         .child(h_flex().h(HEAD).items_center().gap(6).text_size(11.5)
           .child(div().font_medium().text_color(t.foreground).child(a.name))
           .when(Boolean(data[a.key].error), (el) => el.child(div().flex_1().min_w(0).truncate().text_size(10.5).text_color(t.blocked).child(data[a.key].error))))
-        .children((data[a.key].windows ?? []).map((w, n) => bar(w, `${a.key}-${n}`)))));
+        .child(v_flex().gap(BAR_GAP).children((data[a.key].windows ?? []).map((w, n) => bar(w, `${a.key}-${n}`))))));
   }
 }
