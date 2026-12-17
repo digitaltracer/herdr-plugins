@@ -1,16 +1,12 @@
 import { View, div, svg, image } from "gpui-kit";
-import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, run, openOverlay, theme, window, shared, layout, settings, nextCommand, checking } from "herdr";
-import { WINDOW, sample } from "./system.js";
+import { h_flex } from "gpui-base";
+import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, nextCommand } from "herdr";
 
-// Cloned from Herdr's `tabs` (0.1.15): the side-panel buttons are ours.
-const PANELS = [
-  { id: "inbox", label: "Inbox", icon: "mods/cc-tabs/inbox.svg" },
-  { id: "linear", label: "Linear", icon: "mods/cc-tabs/linear.svg" },
-  { id: "tasks", label: "Tasks", icon: "mods/cc-tabs/tasks.svg" },
-  { id: "files", label: "Files", icon: "mods/files/file.svg" },
-  { id: "changes", label: "Changes", icon: "mods/changes/changes.svg" },
-];
+// Cloned from Herdr's `tabs` (0.1.15). The side panels are ours: cc-rail draws their buttons and sends clicks here.
+const PANELS = ["inbox", "linear", "tasks", "files", "changes"];
+const GAP = 3, MORE = 44;
+// When tabs don't fit, the ones that need you leave the bar last: then finished, working, idle.
+const KEEP = { blocked: 0, done: 1, working: 2 };
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -27,18 +23,6 @@ function issueOf(tabId, issues, allPanes) {
   return issues.find((i) => branches.some((b) => b === (i.branchName ?? "").toLowerCase() || b.includes(i.identifier.toLowerCase())))?.identifier ?? null;
 }
 
-// Keep in step with cc-inbox's sections.
-const inboxCount = () =>
-  agents().filter((a) => a.status === "blocked" || a.status === "done").length +
-  (shared("cc.github")?.prs ?? []).filter((p) => p.ci === "fail").length +
-  (shared("cc.github")?.reviews ?? []).length +
-  (shared("cc.settings")?.slack?.enabled === false ? 0 : (shared("cc.slack")?.items ?? []).filter((s) => s.kind === "ask" && !s.ticked).length);
-
-// "$26,604" from 100 up, "$4.20" below.
-const money = (n) => (n >= 100 ? `$${String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ",")}` : `$${n.toFixed(2)}`);
-const byAgent = (costs) => Object.entries(costs).filter(([, v]) => v >= 0.005).sort((a, b) => b[1] - a[1])
-  .map(([name, v]) => `${name[0].toUpperCase()}${name.slice(1)} ${money(v)}`).join(", ");
-
 function togglePanel(id) {
   const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
   if (panel && !panel.hidden && body?.active === id) run("layout.hide", { id: "panel" });
@@ -48,30 +32,17 @@ function togglePanel(id) {
 export default class Tabs extends View {
   init(_props, cx) {
     this.pressed = null;
-    this.scroll = ScrollHandle.new();
+    this.widths = {};
+    this.stripWidth = 0;
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    this.system = null;
-    this.readSystem(cx);
-    cx.timer.every((WINDOW + 1) * 1000, (cx) => this.readSystem(cx));
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (PANELS.some((p) => p.id === c)) togglePanel(c);
+        if (PANELS.includes(c)) togglePanel(c);
         if (c === "terminals") run("layout.select", { stack: "center", child: "main" });
         if (c === "board") run("layout.select", { stack: "center", child: "board" });
         cx.notify();
       }
-    });
-  }
-
-  // CPU and memory for the bar; no readings are taken while the window isn't shown.
-  readSystem(cx) {
-    if (this.sampling || checking() || window()?.visible === false) return;
-    this.sampling = true;
-    cx.spawn(async (cx) => {
-      const next = await sample().catch(() => null);
-      this.sampling = false;
-      if (JSON.stringify(next) !== JSON.stringify(this.system)) { this.system = next; cx.notify(); }
     });
   }
 
@@ -103,73 +74,77 @@ export default class Tabs extends View {
     localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
+  // Tabs that don't fit the bar, by each tab's measured width (a guess until it has been drawn once).
+  // The selected tab always stays; the rest go idle first and from the right.
+  overflow(tabs, drawn) {
+    const hidden = new Set();
+    if (!this.stripWidth) return hidden;
+    const width = (c) => this.widths[c.id]
+      ?? 45 + Math.min(170, drawn[c.id].name.length * 6.6) + (drawn[c.id].issue ? 52 : 0) + (c.status && c.status !== "idle" ? 19 : 0) + (c.active ? 19 : 0);
+    const need = () => tabs.reduce((sum, c) => (hidden.has(c.id) ? sum : sum + width(c) + GAP), -GAP);
+    if (need() <= this.stripWidth) return hidden;
+    const room = this.stripWidth - MORE - GAP;
+    const leaving = tabs.map((c, i) => ({ c, i })).filter((x) => !x.c.active)
+      .sort((a, b) => ((KEEP[b.c.status] ?? 3) - (KEEP[a.c.status] ?? 3)) || (b.i - a.i));
+    for (const { c } of leaving) {
+      if (need() <= room) break;
+      hidden.add(c.id);
+    }
+    return hidden;
+  }
+
   render() {
     const t = theme();
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
-    const active = shown.findIndex(tab => tab.active);
-    const selected = shown[active]?.id;
-    if (selected !== this.selected || active !== this.selectedIndex) {
-      this.selected = selected;
-      this.selectedIndex = active;
-      if (active >= 0) this.scroll.scroll_to_item(active);
-    }
     const stop = (_e, cx) => cx.stop_propagation();
     const issues = shared("cc.linear")?.issues ?? [], allPanes = panes();
+    // What each tab shows, for the bar and for the list of tabs that don't fit.
+    const drawn = Object.fromEntries(shown.map((c) => {
+      const program = allPanes.find(p => p.tab === c.id && p.program?.agent)?.program ?? allPanes.find(p => p.tab === c.id)?.program;
+      return [c.id, { name: /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name, icon: program?.icon ?? null, tint: Boolean(program?.tint), issue: issueOf(c.id, issues, allPanes) }];
+    }));
+    for (const id of Object.keys(this.widths)) if (!drawn[id]) delete this.widths[id];
+    const hidden = this.overflow(shown, drawn);
+    const waiting = shown.filter((c) => hidden.has(c.id) && c.status === "blocked").length;
     const button = (id, label, action) => div().id(id).size(26).flex_none().flex().items_center().justify_center().rounded(6).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
       .on_mouse_down("left", stop).on_click(action).child(label);
-    const item = (c, i) => {
-      const program = panes().find(p => p.tab === c.id && p.program?.agent)?.program ?? panes().find(p => p.tab === c.id)?.program;
-      const name = /^tb\d+$/.test(c.name) ? program?.name ?? "Terminal" : c.name;
-      const issue = issueOf(c.id, issues, allPanes);
+    const item = (c) => {
+      const { name, icon, tint, issue } = drawn[c.id];
       return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
-        // A rename or status dot on this or an earlier tab can push the active one out.
-        .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
+        .on_size_change((size, cx) => { if (this.widths[c.id] !== size.width) { this.widths[c.id] = size.width; cx.notify(); } })
         .border(1).border_color(c.active ? t.border : t.chrome).bg(c.active ? t.raised : t.chrome).text_color(c.active ? t.foreground : t.muted)
         .hover(s => s.bg(t.hover))
-        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
+        .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = c.id; if (e.click_count === 2) run("tab.rename", { id: c.id }); })
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
-          if (from !== null && from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
+          if (from !== null && from !== c.id) run("tab.move", { id: from, index: shown.findIndex(x => x.id === c.id) + 1 });
           else { run("tab.select", { id: c.id }); run("layout.select", { stack: "center", child: "main" }); }
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }); })
-        .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
+        .when(Boolean(icon), el => el.child(tint ? svg(icon).size(14).text_color(t.muted) : image(icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(Boolean(issue), el => el.child(div().text_size(11).text_color(t.accent).child(issue)))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
         .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
     };
+    // "+N": the tabs left out, in a list with every tab's full name. Red while one of them needs you.
+    const more = () => {
+      const label = `${hidden.size} more ${hidden.size === 1 ? "tab" : "tabs"}${waiting ? `, ${waiting} ${waiting === 1 ? "needs" : "need"} you` : ""}`;
+      return h_flex().id("tab-more").h(26).w(MORE).flex_none().gap(2).items_center().justify_center().rounded(6).text_size(11.5).font_semibold()
+        .text_color(waiting ? t.blocked : t.muted).hover(s => s.bg(t.hover)).tooltip(label).accessibility_label(label)
+        .on_mouse_down("left", stop)
+        .on_click(() => openOverlay({ mod: "cc-tablist", kind: "popup", width: 300, height: Math.min(460, 68 + shown.length * 31),
+          props: { tabs: Object.fromEntries(shown.map((c) => [c.id, { ...drawn[c.id], hidden: hidden.has(c.id) }])) } }))
+        .child(svg("mods/cc-tabs/more.svg").size(12)).child(`+${hidden.size}`);
+    };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
     const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
       ? Math.max(10, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
       : 10;
-    const panel = find(root, "panel"), body = find(root, "panel-body");
-    const enabled = PANELS.map((p) => p.id);
-    this.syncPanel(space, panel, body, enabled);
-    const count = inboxCount();
-    const panelButton = ({ id, label, icon }) => {
-      const on = panel && !panel.hidden && body?.active === id;
-      return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)
-        .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
-        .hover(s => s.bg(t.hover)).on_mouse_down("left", stop)
-        .on_click(() => togglePanel(id))
-        .child(svg(icon).size(14)).child(label)
-        .when(id === "inbox" && count > 0, el => el.child(div().text_size(11).font_semibold().text_color(t.blocked).child(String(count))));
-    };
-    // Spend reads "$this month ($today today)"; a failed read keeps the last numbers and says so on hover.
-    const sp = shared("cc.spend"), sys = this.system;
-    const spent = Boolean(sp?.before && sp.today);
-    const month = spent ? Object.fromEntries([...new Set([...Object.keys(sp.before.agents), ...Object.keys(sp.today.agents)])]
-      .map((k) => [k, (sp.before.agents[k] ?? 0) + (sp.today.agents[k] ?? 0)])) : {};
-    const spendTip = [spent && `Today: ${byAgent(sp.today.agents) || "nothing yet"}`, spent && `This month: ${byAgent(month)}`,
-      sp?.at && `read by ccusage at ${new Date(sp.at).toTimeString().slice(0, 5)}`, sp?.error && `last read failed: ${sp.error}`].filter(Boolean).join(" · ");
-    const level = (hot, warm) => (hot ? t.blocked : warm ? t.working : t.muted);
-    const meter = (id, label, value, color, tip) => h_flex().id(`sys-${id}`).gap(4).items_center().tooltip(tip)
-      .child(div().text_size(10.5).text_color(t.dim).child(label))
-      .child(div().min_w(24).text_color(color).child(`${value}%`));
+    this.syncPanel(space, find(root, "panel"), find(root, "panel-body"), PANELS);
     const center = find(root, "center")?.active ?? "main";
     const seg = (id, label, icon) => h_flex().id(`center-${id}`).h(24).px(9).gap(5).items_center().rounded(5).text_size(12)
       .bg(center === id ? t.selected : t.chrome).text_color(center === id ? t.foreground : t.muted)
@@ -184,23 +159,11 @@ export default class Tabs extends View {
           .child(seg("main", "Terminals", "mods/workspace-chrome/terminal.svg"))
           .child(seg("board", "Board", "mods/cc-tabs/board.svg")))
         .child(div().w(1).h(18).mx(5).bg(t.border)))
-      .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().track_scroll(this.scroll)
-        .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
-        .children(shown.map(item)))
+      .child(h_flex().id("tab-strip").flex_1().min_w(0).h_full().items_center().gap(GAP).overflow_hidden()
+        .on_size_change((size, cx) => { if (this.stripWidth !== size.width) { this.stripWidth = size.width; cx.notify(); } })
+        .children(shown.filter((c) => !hidden.has(c.id)).map(item))
+        .when(hidden.size > 0, el => el.child(more())))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
-      .when(spent || Boolean(sp?.error) || Boolean(sys), el => el
-        .child(h_flex().flex_none().h(26).px(6).gap(12).items_center().text_size(12).on_mouse_down("left", stop)
-          .when(spent, el => el.child(h_flex().id("spend").gap(4).items_center().tooltip(spendTip)
-            .child(div().text_color(sp.error ? t.dim : t.foreground).child(money(sp.before.total + sp.today.total)))
-            .child(div().text_color(t.dim).child(`(${money(sp.today.total)} today)`))))
-          .when(!spent && Boolean(sp?.error), el => el.child(div().id("spend").text_color(t.blocked).tooltip(spendTip).child("$ ?")))
-          .when(Boolean(sys), el => el
-            .child(meter("cpu", "CPU", sys.cpu, level(sys.cpu >= 90, sys.cpu >= 70), `All cores, averaged over the last ${WINDOW} seconds`))
-            .child(meter("ram", "RAM", sys.ram, level(sys.pressure >= 4, sys.pressure >= 2),
-              `${sys.usedGb.toFixed(1)} of ${Math.round(sys.totalGb)} GB in use (apps, wired and compressed) · memory pressure ${sys.pressure >= 4 ? "critical" : sys.pressure >= 2 ? "high" : "normal"}`))))
-        .child(div().w(1).h(18).mx(5).flex_none().bg(t.border)))
-      // "I don't use Linear" (settings) hides its button.
-      .children(PANELS.filter((p) => p.id !== "linear" || shared("cc.settings")?.linear?.enabled !== false).map(panelButton))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
