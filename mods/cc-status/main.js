@@ -2,12 +2,13 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, agents, panes, theme, run, exec, hc, keys, window, shared, setShared, home, appHome, notify, nextCommand, layout, openOverlay } from "herdr";
+import { spaces, agents, panes, theme, run, exec, hc, keys, window, shared, setShared, home, appHome, notify, nextCommand, layout, openOverlay, checking } from "herdr";
 import { SLACK_TIMEOUT, SLACK_TOOLS, SLACK_SCHEMA, slackPrompt, loadState, saveState, merge, apply, publish } from "./slack.js";
 import { STANDUP_TIMEOUT, STANDUP_TOOLS, STANDUP_SCHEMA, ASK_SCHEMA, windowFor, gatherLocal, standupPrompt, standupSlot,
   toBullets, toText, remember, applyEdit, askPrompt, applyAsk } from "./standup.js";
 import * as fs from "fs/promises";
 import { USAGE_EVERY, claudeUsage, codexUsage, backoff } from "./usage.js";
+import { SPEND_EVERY, spend } from "./spend.js";
 import { withDefaults, patch, loadSettings, saveSettings, inHours } from "./settings.js";
 
 // Claude Code lists connectors that need a sign-in here: a free way to know Linear or Slack isn't connected
@@ -160,6 +161,23 @@ export default class CcStatus extends View {
     });
   }
 
+  // Dollars spent, this month and today, into shared "cc.spend"; waits while the window isn't shown.
+  spend(cx) {
+    const now = Date.now();
+    if (this.spendBusy || now < (this.spendNext ?? 0) || checking() || window()?.visible === false) return;
+    this.spendBusy = true;
+    this.spendNext = now + SPEND_EVERY;
+    cx.spawn(async (cx) => {
+      const prev = shared("cc.spend") ?? null;
+      let next;
+      try { next = await spend(prev); }
+      catch (e) { next = { ...(prev ?? {}), error: String(e?.message ?? e).slice(0, 120) }; }
+      if (!same(next, prev)) setShared("cc.spend", next);
+      this.spendBusy = false;
+      cx.notify();
+    });
+  }
+
   // The settings file, read again each minute so hand edits apply; call from inside a task.
   async readSettings() {
     const { settings, error } = await loadSettings(this.settingsPath);
@@ -206,6 +224,7 @@ export default class CcStatus extends View {
     const st = this.settings, now = Date.now(), hour = new Date().getHours();
     cx.spawn(async () => { await this.readSettings(); if (!st.repoRoots) await this.findAutoRoots(); });
     this.usage(cx);
+    this.spend(cx);
     if (st.github.enabled && now - this.lastRun >= st.github.everyMin * 60_000) this.refresh(cx, false);
     // While a connector isn't connected, scheduled runs wait; opening the panel or Check again asks.
     const l = shared("cc.linear") ?? {};
