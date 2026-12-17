@@ -1,6 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, agents, run, openOverlay, theme, window, shared, layout, settings, nextCommand } from "herdr";
+import { spaces, panes, agents, run, openOverlay, theme, window, shared, layout, settings, nextCommand, checking } from "herdr";
+import { WINDOW, sample } from "./system.js";
 
 // Cloned from Herdr's `tabs` (0.1.15): the side-panel buttons are ours.
 const PANELS = [
@@ -33,6 +34,11 @@ const inboxCount = () =>
   (shared("cc.github")?.reviews ?? []).length +
   (shared("cc.settings")?.slack?.enabled === false ? 0 : (shared("cc.slack")?.items ?? []).filter((s) => s.kind === "ask" && !s.ticked).length);
 
+// "$26,604" from 100 up, "$4.20" below.
+const money = (n) => (n >= 100 ? `$${String(Math.round(n)).replace(/\B(?=(\d{3})+$)/g, ",")}` : `$${n.toFixed(2)}`);
+const byAgent = (costs) => Object.entries(costs).filter(([, v]) => v >= 0.005).sort((a, b) => b[1] - a[1])
+  .map(([name, v]) => `${name[0].toUpperCase()}${name.slice(1)} ${money(v)}`).join(", ");
+
 function togglePanel(id) {
   const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
   if (panel && !panel.hidden && body?.active === id) run("layout.hide", { id: "panel" });
@@ -44,6 +50,9 @@ export default class Tabs extends View {
     this.pressed = null;
     this.scroll = ScrollHandle.new();
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
+    this.system = null;
+    this.readSystem(cx);
+    cx.timer.every((WINDOW + 1) * 1000, (cx) => this.readSystem(cx));
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
@@ -52,6 +61,17 @@ export default class Tabs extends View {
         if (c === "board") run("layout.select", { stack: "center", child: "board" });
         cx.notify();
       }
+    });
+  }
+
+  // CPU and memory for the bar; no readings are taken while the window isn't shown.
+  readSystem(cx) {
+    if (this.sampling || checking() || window()?.visible === false) return;
+    this.sampling = true;
+    cx.spawn(async (cx) => {
+      const next = await sample().catch(() => null);
+      this.sampling = false;
+      if (JSON.stringify(next) !== JSON.stringify(this.system)) { this.system = next; cx.notify(); }
     });
   }
 
@@ -139,6 +159,17 @@ export default class Tabs extends View {
         .child(svg(icon).size(14)).child(label)
         .when(id === "inbox" && count > 0, el => el.child(div().text_size(11).font_semibold().text_color(t.blocked).child(String(count))));
     };
+    // Spend reads "$this month ($today today)"; a failed read keeps the last numbers and says so on hover.
+    const sp = shared("cc.spend"), sys = this.system;
+    const spent = Boolean(sp?.before && sp.today);
+    const month = spent ? Object.fromEntries([...new Set([...Object.keys(sp.before.agents), ...Object.keys(sp.today.agents)])]
+      .map((k) => [k, (sp.before.agents[k] ?? 0) + (sp.today.agents[k] ?? 0)])) : {};
+    const spendTip = [spent && `Today: ${byAgent(sp.today.agents) || "nothing yet"}`, spent && `This month: ${byAgent(month)}`,
+      sp?.at && `read by ccusage at ${new Date(sp.at).toTimeString().slice(0, 5)}`, sp?.error && `last read failed: ${sp.error}`].filter(Boolean).join(" · ");
+    const level = (hot, warm) => (hot ? t.blocked : warm ? t.working : t.muted);
+    const meter = (id, label, value, color, tip) => h_flex().id(`sys-${id}`).gap(4).items_center().tooltip(tip)
+      .child(div().text_size(10.5).text_color(t.dim).child(label))
+      .child(div().min_w(24).text_color(color).child(`${value}%`));
     const center = find(root, "center")?.active ?? "main";
     const seg = (id, label, icon) => h_flex().id(`center-${id}`).h(24).px(9).gap(5).items_center().rounded(5).text_size(12)
       .bg(center === id ? t.selected : t.chrome).text_color(center === id ? t.foreground : t.muted)
@@ -157,6 +188,17 @@ export default class Tabs extends View {
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item)))
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
+      .when(spent || Boolean(sp?.error) || Boolean(sys), el => el
+        .child(h_flex().flex_none().h(26).px(6).gap(12).items_center().text_size(12).on_mouse_down("left", stop)
+          .when(spent, el => el.child(h_flex().id("spend").gap(4).items_center().tooltip(spendTip)
+            .child(div().text_color(sp.error ? t.dim : t.foreground).child(money(sp.before.total + sp.today.total)))
+            .child(div().text_color(t.dim).child(`(${money(sp.today.total)} today)`))))
+          .when(!spent && Boolean(sp?.error), el => el.child(div().id("spend").text_color(t.blocked).tooltip(spendTip).child("$ ?")))
+          .when(Boolean(sys), el => el
+            .child(meter("cpu", "CPU", sys.cpu, level(sys.cpu >= 90, sys.cpu >= 70), `All cores, averaged over the last ${WINDOW} seconds`))
+            .child(meter("ram", "RAM", sys.ram, level(sys.pressure >= 4, sys.pressure >= 2),
+              `${sys.usedGb.toFixed(1)} of ${Math.round(sys.totalGb)} GB in use (apps, wired and compressed) · memory pressure ${sys.pressure >= 4 ? "critical" : sys.pressure >= 2 ? "high" : "normal"}`))))
+        .child(div().w(1).h(18).mx(5).flex_none().bg(t.border)))
       // "I don't use Linear" (settings) hides its button.
       .children(PANELS.filter((p) => p.id !== "linear" || shared("cc.settings")?.linear?.enabled !== false).map(panelButton))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
