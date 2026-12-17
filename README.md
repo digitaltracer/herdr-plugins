@@ -50,7 +50,7 @@ paying to fail; a free check of Claude Code's own "needs sign-in" list catches m
 
 | Mod | Where | What it does |
 |---|---|---|
-| `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and Inbox · Linear · Tasks · Files · Changes buttons (⌘⌥I, ⌘⌥L, ⌘⌥T), the Inbox count and each tab's Linear issue |
+| `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and Inbox · Linear · Tasks · Files · Changes buttons (⌘⌥I, ⌘⌥L, ⌘⌥T), the Inbox count and each tab's Linear issue; before the buttons, dollars spent on coding agents this month (today's in brackets) and this computer's CPU and RAM |
 | `cc-board` | center (stack with the terminals) | One card per piece of work (agent, Linear issue and PR joined by branch) in Needs you, In progress, In review and Todo; filters by the Start dialog's folders; click selects the tab and shows Tasks, Open goes to the terminal, plus Fix CI, PR, Start and Linear |
 | `cc-inbox` | side panel | Blocked agents with their prompt, finished agents, Slack asks, failed CI on your branches' PRs (Fix CI starts Claude with `/fix-ci`), PRs that request your review directly; the standup draft at its foot |
 | `cc-linear` | side panel | Your open Linear issues by state, each linked to the space and tab on its branch, with agent status and PR checks; Start on unlinked ones |
@@ -89,6 +89,12 @@ Sonnet run with no tools, a few cents.
 Usage: Claude Code's numbers come from the usage endpoint `/usage` uses, with Claude Code's login read from the macOS
 Keychain (read only, never refreshed or stored), every 3 minutes, backing off to 15 after failures. Codex's come from
 the newest session log under `~/.codex/sessions`, so they update when Codex runs.
+
+Spend: `npx ccusage@latest` prices the local logs of every agent it knows (Claude Code, Codex and others) into
+`cc.spend`: this calendar month, with today's in brackets; hover for each agent's share. The month up to yesterday is
+read once a day (about 1 CPU-second) and only today's logs every 5 minutes (under 1). CPU and RAM come from `iostat` and `sysctl`
+every 5 seconds: CPU is all cores over the last 4 seconds, RAM is app, wired and compressed memory, turning amber and
+red with macOS's memory pressure (CPU from 70% and 90%). Neither is read while the window isn't showing.
 
 ## Task notes
 
