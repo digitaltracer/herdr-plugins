@@ -1,9 +1,10 @@
 // The side-panel buttons, as a rail on the window's right edge beside where the panel opens.
 // cc-tabs owns the panels: a click here sends it the same command its keys do.
+// It runs the window's full height but for the bars above and below, so it also measures the window: shared "cc.window.height".
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { agents, run, theme, shared, layout } from "herdr";
+import { agents, run, theme, shared, setShared, layout } from "herdr";
 
 const PANELS = [
   { id: "inbox", label: "Inbox", icon: "mods/cc-tabs/inbox.svg" },
@@ -45,7 +46,13 @@ export default class Rail extends View {
         .child(svg(icon).size(16))
         .when(counted, el => el.child(div().text_size(10.5).font_semibold().text_color(t.blocked).child(String(count))));
     };
-    return v_flex().size_full().pt(8).gap(4).items_center().bg(t.chrome).border_l(1).border_color(t.border)
+    return v_flex().id("cc-rail").size_full().pt(8).gap(4).items_center().bg(t.chrome).border_l(1).border_color(t.border)
+      // To the nearest 10 px: mods that size themselves by it (the usage bars) redraw on each change.
+      .on_size_change((size, cx) => {
+        const bars = (find(layout(), "work")?.children ?? []).filter((c) => c.id !== "work-row").reduce((n, c) => n + (c.size?.px ?? 0), 0);
+        const height = Math.round((size.height + bars) / 10) * 10;
+        if (height !== shared("cc.window.height")) cx.spawn(async () => { setShared("cc.window.height", height); });
+      })
       // "I don't use Linear" (settings) hides its button.
       .children(PANELS.filter((p) => p.id !== "linear" || shared("cc.settings")?.linear?.enabled !== false).map(button));
   }
