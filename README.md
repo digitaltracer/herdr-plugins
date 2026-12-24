@@ -1,7 +1,7 @@
 # Command Center for Herdr
 
-A [Herdr](https://herdr.dev) app layout for running many coding agents at once, built on Herdr's own `main`: the same
-spaces and agents sidebar, plus an **Inbox** of what needs you (blocked or finished agents, Slack asks, failed CI,
+A [Herdr](https://herdr.dev) app layout for running many coding agents at once, built on Herdr's own `main`: a sidebar
+that lists each space with its agents under it, plus an **Inbox** of what needs you (blocked or finished agents, Slack asks, failed CI,
 review requests), your **Linear** issues linked to the agents working on them, a **Tasks** summary per issue, a
 **Board** of all work, a **standup** draft, and Claude Code and Codex **usage** bars.
 
@@ -50,8 +50,9 @@ paying to fail; a free check of Claude Code's own "needs sign-in" list catches m
 
 | Mod | Where | What it does |
 |---|---|---|
+| `cc-spaces` | sidebar | Spaces and their agents in one list, in place of Herdr's two. A space's row ends in one square per agent, colored by state (waiting, done, working, idle), with the totals under the heading. A space with an agent that is waiting, finished or working shows its agents under it, most urgent first, the idle ones behind a count; a folded space with live agents keeps its most urgent one on a second line. Click a space to go to it, its squares to fold or unfold it (a fold by hand lasts until the space goes quiet or an agent in it starts waiting), the heading's button to fold every space. Keeps Herdr's branch and ahead/behind after the name, worktrees under their checkout, machine groups, drag to reorder, helpers under their agent and the rail |
 | `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and each tab's Linear issue. The bar holds only tabs: ones that don't fit go into a `+N` list at its end instead of scrolling, idle tabs first and tabs that need you last (the button is red while one of them does). Also owns the side panels: their keys (⌘⌥I, ⌘⌥L, ⌘⌥T) and which one each space had open |
-| `cc-rail` | right edge | Inbox · Linear · Tasks · Files · Changes as a rail of icons beside where the panel opens, with the Inbox count; hover for the name |
+| `cc-rail` | right edge | Inbox · Linear · Tasks · Files · Changes as a rail of icons beside where the panel opens, with the Inbox count; hover for the name. Also measures the window's height for `cc-usage` |
 | `cc-tablist` | popup | The `+N` list: every tab of the space with its full name, Linear issue and status, the ones left out of the bar first; click or Enter goes there, × closes |
 | `cc-board` | center (stack with the terminals) | One card per piece of work (agent, Linear issue and PR joined by branch) in Needs you, In progress, In review and Todo; filters by the Start dialog's folders; click selects the tab and shows Tasks, Open goes to the terminal, plus Fix CI, PR, Start and Linear |
 | `cc-inbox` | side panel | Blocked agents with their prompt, finished agents (× dismisses one until it next finishes), Slack asks, failed CI on your branches' PRs (Fix CI starts Claude with `/fix-ci`), PRs that request your review directly; the standup draft at its foot |
@@ -60,7 +61,7 @@ paying to fail; a free check of Claude Code's own "needs sign-in" list catches m
 | `cc-tasks` | side panel | For each tab of the shown space: goal, plan, decisions, assumptions, what's not done (from `.agents/tasks/`), plus changed files, commits and PR checks from git; a red box when the agent is waiting on you |
 | `cc-handoff` | dialog | Hand a Slack ask to an agent: a new one (plan mode) or a free one in this space, optionally searching Slack first; the message is editable |
 | `cc-standup` | pane | The standup draft as bullets: click to edit, × to drop, press-and-release on another bullet to move it there, ✦ or the box below to have Claude change one bullet or the whole draft; Undo (10 steps), Write now, Copy. Opened from the Inbox footer |
-| `cc-usage` | sidebar foot | Claude Code and Codex plan usage: a bar per limit window with its reset time, including models with their own weekly limit (Fable); amber from 70%, red from 90%; click to refresh |
+| `cc-usage` | sidebar foot | Claude Code and Codex plan usage, including models with their own weekly limit (Fable), in the form the window's height has room for: a bar per limit with its reset time from 1200 px, one line per limit from 800 px, one row of percentages below that. A limit at 70% or more always gets its bar and reset time: amber from 70%, red from 90%. Hover for the reset time; click to refresh |
 | `cc-status` | status bar | Status bar, with dollars spent on coding agents this month (today's in brackets) and this computer's CPU and RAM; and the only fetcher: writes `cc.github`, `cc.snippets`, `cc.linear`, `cc.slack` and `cc.spend` to shared state |
 
 What it runs: `git rev-parse` once per folder, `gh pr view` for each local space's feature branch every 3 minutes,

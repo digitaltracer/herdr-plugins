@@ -8,9 +8,16 @@ them; a summary of each task; a Board of all work; a standup draft; and Claude C
 
 ## What you see
 
-- Herdr's `main` look and structure, unchanged except as below: a 268 px sidebar (`spaces`, `agents`), a 42 px tab
+- Herdr's `main` look and structure, unchanged except as below: a 268 px sidebar (one list, below), a 42 px tab
   bar, terminals as cards (8 px gap, 10 px corners, 30 px `pane` header, `accent` border on the focused one), a
   28 px status bar. All colours come from `theme()`, so every theme works, light and dark.
+- **Sidebar list**: every space as a 30 px row (avatar, name, then repo · branch ↑↓ in what room is left), ending in
+  one 6 px square per agent: `blocked`, `done`, `working`, or `idle` at half strength. Under the heading, the same
+  squares as a key with totals ("1 waiting · 2 done · 3 working · 17 idle"). A space with an agent that is waiting,
+  finished or working shows its agents under it as 28 px rows (state mark, name, `+N` helpers, age), most urgent
+  first, the idle ones behind "3 idle". Folded with live agents, it keeps one 24 px line: its most urgent agent
+  and `+N` more. A click on the row goes to the space; a click on its squares folds or unfolds it. A fold by hand
+  lasts until the space goes quiet or an agent in it starts waiting. A button in the heading folds every space.
 - **Tab bar**: at the left a two-way toggle, **Terminals | Board** (13 px icons, 24 px tall, `selected` when on),
   then the tabs (a Linear ID such as `ENG-412` in `accent` after a tab's name when its branch belongs to an issue),
   then `+` and panel buttons **Inbox · Linear · Tasks · Files · Changes**. Inbox carries a count in `blocked`.
@@ -27,8 +34,11 @@ them; a summary of each task; a Board of all work; a standup draft; and Claude C
 - **Board** (in the centre, instead of the terminals): columns Needs you, In progress, In review, Todo, one card
   per piece of work: Linear ID and space › tab, title, a status line with a dot, and buttons (Open, Fix CI, PR #,
   Start, Linear). Filter chips by repo folder.
-- **Sidebar foot** (above Settings): "Claude" and "Codex", each limit as three lines: name and percentage, a 5 px
-  bar (`muted`, `working` from 70 %, `blocked` from 90 %), "resets on Mon 02:30" in `dim` 10.5 px.
+- **Sidebar foot** (above Settings), by the window's height. From 1200 px: "Claude" and "Codex", each limit as
+  three lines: name and percentage, a 5 px bar (`muted`, `working` from 70 %, `blocked` from 90 %), "resets on Mon
+  02:30" in `dim` 10.5 px. From 800 px: one 22 px line per limit ("Claude weekly", a 4 px bar, the percentage).
+  Below 800 px: one row, "Claude 35% · Fable 14% · Codex 10%". A limit at 70 % or more keeps its three lines at
+  every height; in the shorter forms the reset time is the tooltip.
 - **Status bar**: machine, branch, agent count, then "2 Slack to do", "Slack 10m ago", "Linear 5m ago", "GitHub
   just now", **Settings**, the palette hint.
 - **Dialogs**: Start from issue, Hand to agent (Slack), Settings (with a daily cost estimate); the standup opens as
@@ -62,7 +72,8 @@ them; a summary of each task; a Board of all work; a standup draft; and Claude C
 - `layouts/command-center.json`: Herdr's `main` tree with `tabs` → `cc-tabs`, `status` → `cc-status`, the `main`
   tab block wrapped in a `stack` `center` with a `board` block (`cc-board`), `panel-body` children `inbox`
   (`cc-inbox`), `linear` (`cc-linear`), `tasks` (`cc-tasks`), `files`, `changes`, and a `usage` block (`cc-usage`)
-  before `sidebar-footer`. Shipped mods kept: `workspace-chrome`, `spaces`, `agents`, `pane`, `files`, `changes`,
+  before `sidebar-footer`, and the `spaces` and `agents` blocks replaced by one `spaces` block (`cc-spaces`).
+  Shipped mods kept: `workspace-chrome`, `pane`, `files`, `changes`,
   `worktree`, `menu`, `new-menu`.
 - `cc-status` is the only fetcher, on a one-minute `cx.timer`: `gh pr view` per local space's branch, `gh search
   prs`, `hc read` when an agent becomes blocked, headless `claude -p` runs (`--json-schema`, read-only tool
@@ -71,6 +82,12 @@ them; a summary of each task; a Board of all work; a standup draft; and Claude C
   `cc.linear`, `cc.slack`, `cc.standup`, `cc.usage`, `cc.settings`); every other mod only reads, and sends changes
   back as `cc.*.request` / `cc.*.action` / `cc.settings.update`. It owns `command-center.json` and
   `data/cc-slack`, `data/cc-standup`.
+- `cc-spaces` starts from Herdr's shipped `spaces` mod (git, worktrees, machines, drag) and takes agent names,
+  helpers and the rail from its `agents` mod. It publishes the list's order with `setAgentOrder`, and keeps folds
+  made by hand in its own `localStorage`.
+- `cc-rail` runs the window's height but for the tab and status bars, so its `on_size_change` plus those two
+  heights is the window's height, shared as `cc.window.height` (to 10 px); `cc-usage` picks its form from it and
+  resizes its own block to fit.
 - Dialogs and panes: `cc-start`, `cc-handoff`, `cc-settings` (overlays), `cc-standup` (`pane.split {mod}`).
 - `mods/cc-tasks/cc-task.mjs` (Node): `path` for agents, `hook` (Claude Code Stop hook; starts a background Haiku
   summary into `<repo>/.agents/tasks/.summary/<key>.json`). `install.mjs --hooks` adds the CLAUDE.md rule and hook.
