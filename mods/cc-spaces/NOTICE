@@ -1,0 +1,28 @@
+cc-spaces
+
+This mod is a modified copy of the `spaces` mod that ships with the Herdr app
+(https://herdr.dev), with parts of its `agents` mod. Herdr is licensed under
+the Apache License, Version 2.0. A copy of that license is in the LICENSE file
+in this folder, and this folder is distributed under it.
+
+Taken from Herdr's `spaces` mod: the space rows (avatars, the repo and branch
+after the name, ahead and behind counts), worktrees listed under their
+checkout, machine groups, drag to reorder, the right-click menu and the
+narrow rail.
+
+Taken from Herdr's `agents` mod: how an agent row gets its name, the state
+marks, helper rows under their agent, and the numbered agents on the rail.
+
+Changed here:
+- Agents are listed under their space instead of in a list of their own.
+- A space's row ends in one square per agent, colored by state, and the
+  squares fold and unfold the space.
+- A space opens while an agent in it is waiting, finished or working; a
+  folded space with live agents keeps its most urgent one on a second line;
+  idle agents sit behind a row with an arrow.
+- The heading has a button that folds every space, and a line of totals.
+- A space's name keeps its width ahead of the repo and branch.
+- The list scrolls to the active space when that space changes, not each
+  time its place in the list moves.
+
+The rest of this repository is under the MIT license: see LICENSE at its root.

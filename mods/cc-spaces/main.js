@@ -1,7 +1,7 @@
 // Spaces and their agents in one list. A space's row ends in one square per agent, colored by state; a space
 // with an agent that is waiting, finished or working shows its agents under it, and the squares fold it.
 // A changed copy of Herdr's shipped `spaces` mod (avatars, git tail, worktrees under their checkout, machines,
-// drag to reorder) with agent names, helpers and the rail from its `agents` mod. Herdr is Apache-2.0.
+// drag to reorder) with agent names, helpers and the rail from its `agents` mod. Herdr is Apache-2.0: see LICENSE and NOTICE here.
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";

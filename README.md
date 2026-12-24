@@ -116,8 +116,10 @@ first; adding twice changes nothing; `--uninstall` takes them out):
 Ideas and approaches from [Bettr](https://github.com/dissimulate/bettr) (usage bars read from Claude Code's usage
 endpoint and Codex's session logs, and the separate-window preview script) and from slack-panel in
 [sachin-philip/wizardry](https://github.com/sachin-philip/wizardry) (a headless Claude sweep for Slack asks and a
-standup draft). The code here is new.
+standup draft). The code here is new, except `cc-spaces`: a modified copy of Herdr's own `spaces` mod, with parts of
+its `agents` mod.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The one exception is `mods/cc-spaces`, which is built on Herdr's code and so is under
+the Apache License 2.0: see its [LICENSE](mods/cc-spaces/LICENSE) and [NOTICE](mods/cc-spaces/NOTICE).
