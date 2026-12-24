@@ -689,14 +689,20 @@ export default class Spaces extends View {
     const indent = tree ? 17 : 0;
     const els = [this.row(r, t, { rows, open, lit: shown.some((x) => x.a.focused) })];
     if (!open && live.length) els.push(this.headline(w, live, t, now, indent));
-    for (const x of shown) {
+    const add = (x) => {
       els.push(this.agentRow(x, t, now, indent));
       if (this.kidsOpen(x)) els.push(...x.subs.map((s) => this.subRow(s, t, indent)));
-    }
-    if (open && live.length && idle.length) els.push(h_flex().id(`idle-${w.id}`).h(24).flex_none().pl(35 + indent).pr(8).rounded(7).items_center()
-      .text_size(11.5).text_color(t.dim).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
+    };
+    shown.filter((x) => x.rank > RANK.idle).forEach(add);
+    // Beside live agents the idle ones sit behind this row: an arrow where they have their mark, right while
+    // they're hidden, down while they show. It stays above them, so it opens and closes in one place.
+    if (open && live.length && idle.length) els.push(h_flex().id(`idle-${w.id}`).h(26).flex_none().pl(8 + indent).pr(8).gap(9).rounded(7).items_center()
+      .text_size(12).text_color(t.muted).cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => { withIdle ? this.idleShown.delete(w.id) : this.idleShown.add(w.id); cx.notify(); })
-      .child(withIdle ? "Hide idle" : `${idle.length} idle`));
+      .child(h_flex().w(18).flex_none().items_center().justify_center()
+        .child(svg(`mods/workspace-chrome/chevron-${withIdle ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim)))
+      .child(`${idle.length} idle`));
+    shown.filter((x) => x.rank <= RANK.idle).forEach(add);
     if (els.length > 1) els.push(div().h(6).flex_none());
     if (open) this.opened.push(w.id);
     return els;
