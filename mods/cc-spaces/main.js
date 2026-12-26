@@ -3,7 +3,7 @@
 // A changed copy of Herdr's shipped `spaces` mod (avatars, git tail, worktrees under their checkout, machines,
 // drag to reorder) with agent names, helpers and the rail from its `agents` mod. Herdr is Apache-2.0: see LICENSE and NOTICE here.
 
-import { View, div, svg } from "gpui-kit";
+import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, terminals, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 
@@ -734,7 +734,14 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none());
   }
 
-  // In front of an agent: a spinner while it works, ! when it waits for you, a dot when it finished, a ring when idle.
+  // First in a row: what runs there, from the app's program table (a one-color glyph or a picture).
+  icon(p, color, fallback) {
+    const path = p?.icon ?? fallback;
+    return h_flex().w(18).flex_none().items_center().justify_center()
+      .child(p?.icon && !p.tint ? image(path).w(14).h(14).flex_none() : svg(path).size(14).flex_none().text_color(color));
+  }
+
+  // An agent's state: a spinner while it works, ! when it waits for you, a dot when it finished, a ring when idle.
   status(t, status, width = 18) {
     const mark = status === "working" ? svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)
       : status === "blocked" ? div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!")
@@ -753,10 +760,11 @@ export default class Spaces extends View {
     return h_flex().id(`head-${w.id}`).h(24).flex_none().pl(8 + indent).pr(8).gap(9).items_center().rounded(7).text_size(11.5).cursor_pointer()
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: top.a.pane }))
-      .child(this.status(t, top.state))
+      .child(this.icon(top.a.program, t.muted, "icons/agent.svg"))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(top.name))
       .when(live.length > 1, (el) => el.child(this.pill(t, `+${live.length - 1}`)))
-      .when(Boolean(top.a.since), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - top.a.since))));
+      .when(Boolean(top.a.since), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - top.a.since))))
+      .child(this.status(t, top.state, 14));
   }
 
   agentRow(x, t, now, indent) {
@@ -767,7 +775,7 @@ export default class Spaces extends View {
       .when(a.focused, (el) => el.bg(t.selected))
       .hover((s) => s.bg(t.hover))
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(this.status(t, a.status))
+      .child(this.icon(a.program, t.foreground, "icons/agent.svg").when(a.status === "idle" && !a.focused, (el) => el.opacity(0.6)))
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(a.status === "idle" && !a.focused ? t.muted : t.foreground).child(x.name))
       .when(kids > 0, (el) => el.child(this.pill(t, `+${kids}`).id(`kids-${a.address}`).cursor_pointer()
         .hover((s) => s.text_color(t.foreground))
@@ -777,7 +785,9 @@ export default class Spaces extends View {
           this.kids.has(a.address) ? this.kids.delete(a.address) : this.kids.add(a.address);
           cx.notify();
         })))
-      .when(Boolean(a.since), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - a.since))));
+      .when(Boolean(a.since), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - a.since))))
+      // Last, under the squares and the arrow: its state, and nothing while it's idle.
+      .child(a.status === "idle" ? div().w(14).flex_none() : this.status(t, a.status, 14));
   }
 
   // A helper under its agent. One with a pane is gone to; one without is peeked at.
