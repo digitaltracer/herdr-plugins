@@ -1,5 +1,5 @@
-// Spaces and their agents in one list. A space's row ends in one square per agent, colored by state; a space
-// with an agent that is waiting, finished or working shows its agents under it, and the squares fold it.
+// Spaces and their agents in one list. A space's row ends in one square per agent, colored by state, then an arrow;
+// a space with an agent that is waiting, finished or working shows its agents under it, and the squares or the arrow fold it.
 // A changed copy of Herdr's shipped `spaces` mod (avatars, git tail, worktrees under their checkout, machines,
 // drag to reorder) with agent names, helpers and the rail from its `agents` mod. Herdr is Apache-2.0: see LICENSE and NOTICE here.
 
@@ -581,7 +581,7 @@ export default class Spaces extends View {
           const index = spaces().findIndex(s => s.id === w.id);
           if (index !== -1) run("space.move", { id: from, index: index + 1 });
         } else if (from === w.id) {
-          // A press on the squares folds or unfolds; anywhere else on the row goes to the space.
+          // A press on the squares or the arrow folds or unfolds; anywhere else on the row goes to the space.
           if (Math.abs(this.squaresAt - this.pressedAt) < 50) this.toggle(w.id, info.open);
           else run("space.select", { id: w.id });
         }
@@ -596,7 +596,7 @@ export default class Spaces extends View {
           .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(w.name))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).when(on, (el) => el.font_semibold()).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
-          .when(info.rows.length > 0, (el) => el.child(this.squares(w, info, t))),
+          .when(info.rows.length > 0, (el) => el.child(this.squares(w, info, t)).child(this.chevron(w, info, t))),
       );
   }
 
@@ -712,7 +712,7 @@ export default class Spaces extends View {
     return state === "idle" ? (t.idle ?? t.dim) + "80" : (t[state] ?? t.dim);
   }
 
-  // One square per agent, most urgent first. They fold and unfold the space; the rest of the row goes to it.
+  // One square per agent, most urgent first. They and the arrow after them fold and unfold the space; the rest of the row goes to it.
   squares(w, { rows, open }, t) {
     const count = {};
     for (const x of rows) count[x.state] = (count[x.state] ?? 0) + 1;
@@ -723,6 +723,15 @@ export default class Spaces extends View {
       .on_mouse_down("left", () => { this.squaresAt = Date.now(); })
       .children(rows.slice(0, SQUARES).map((x) => div().size(6).flex_none().rounded(2).bg(this.tint(t, x.state))))
       .when(rows.length > SQUARES, (el) => el.child(div().text_size(10).text_color(t.dim).child(`+${rows.length - SQUARES}`)));
+  }
+
+  // The arrow after the squares: it folds and unfolds like them, and says the row can.
+  chevron(w, { open }, t) {
+    return h_flex().id(`chevron-${w.id}`).size(20).flex_none().ml(-5).mr(-5).items_center().justify_center().rounded(5).text_color(t.dim)
+      .hover((s) => s.bg(t.raised).text_color(t.foreground))
+      .tooltip(open ? "Fold" : "Show its agents")
+      .on_mouse_down("left", () => { this.squaresAt = Date.now(); })
+      .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none());
   }
 
   // In front of an agent: a spinner while it works, ! when it waits for you, a dot when it finished, a ring when idle.
