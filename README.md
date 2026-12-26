@@ -1,7 +1,7 @@
 # Command Center for Herdr
 
 A [Herdr](https://herdr.dev) app layout for running many coding agents at once, built on Herdr's own `main`: a sidebar
-that lists each space with its agents under it, plus an **Inbox** of what needs you (blocked or finished agents, Slack asks, failed CI,
+that lists each space with its agents and terminals under it, plus an **Inbox** of what needs you (blocked or finished agents, Slack asks, failed CI,
 review requests), your **Linear** issues linked to the agents working on them, a **Tasks** summary per issue, a
 **Board** of all work, a **standup** draft, and Claude Code and Codex **usage** bars.
 
@@ -50,7 +50,7 @@ paying to fail; a free check of Claude Code's own "needs sign-in" list catches m
 
 | Mod | Where | What it does |
 |---|---|---|
-| `cc-spaces` | sidebar | Spaces and their agents in one list, in place of Herdr's two. A space's row ends in one square per agent, colored by state (waiting, done, working, idle), then an arrow, with the totals under the heading. A space with an agent that is waiting, finished or working shows its agents under it, most urgent first, the idle ones behind a count; a folded space with live agents keeps its most urgent one on a second line. Click a space to go to it, its squares or arrow to fold or unfold it (a fold by hand lasts until the space goes quiet or an agent in it starts waiting), the heading's button to fold every space. Keeps Herdr's branch and ahead/behind after the name, worktrees under their checkout, machine groups, drag to reorder, helpers under their agent and the rail |
+| `cc-spaces` | sidebar | Spaces with their agents and terminals in one list, in place of Herdr's two. A space's row ends in one square per agent, colored by state (waiting, done, working, idle), then an arrow, with the totals under the heading. A space with an agent that is waiting, finished or working shows what's in it under it: its agents, most urgent first, the idle ones behind a count, then one row for each tab with no agent. An agent's row starts with its program's icon (Claude Code, Codex, ...) and ends with its state, a terminal's row starts with the icon of what runs there. A folded space with live agents keeps its most urgent one on a second line. Click a space to go to it, its squares or arrow to fold or unfold it (a fold by hand lasts until the space goes quiet or an agent in it starts waiting), the heading's button to fold every space. Keeps Herdr's branch and ahead/behind after the name, worktrees under their checkout, machine groups, drag to reorder, helpers under their agent and the rail |
 | `cc-tabs` | tab bar | Herdr's tab bar, with a Terminals | Board toggle (⌘⌥1, ⌘⌥2) and each tab's Linear issue. The bar holds only tabs: ones that don't fit go into a `+N` list at its end instead of scrolling, idle tabs first and tabs that need you last (the button is red while one of them does). Also owns the side panels: their keys (⌘⌥I, ⌘⌥L, ⌘⌥T) and which one each space had open |
 | `cc-rail` | right edge | Inbox · Linear · Tasks · Files · Changes as a rail of icons beside where the panel opens, with the Inbox count; hover for the name. Also measures the window's height for `cc-usage` |
 | `cc-tablist` | popup | The `+N` list: every tab of the space with its full name, Linear issue and status, the ones left out of the bar first; click or Enter goes there, × closes |
