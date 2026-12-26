@@ -1,5 +1,5 @@
-// Spaces and their agents in one list. A space's row ends in one square per agent, colored by state, then an arrow;
-// a space with an agent that is waiting, finished or working shows its agents under it, and the squares or the arrow fold it.
+// Spaces with their agents and terminals in one list. A space's row ends in one square per agent, colored by state, then an arrow;
+// a space with an agent that is waiting, finished or working shows what's in it under it (agents, then tabs with no agent), and the squares or the arrow fold it.
 // A changed copy of Herdr's shipped `spaces` mod (avatars, git tail, worktrees under their checkout, machines,
 // drag to reorder) with agent names, helpers and the rail from its `agents` mod. Herdr is Apache-2.0: see LICENSE and NOTICE here.
 
@@ -535,7 +535,8 @@ export default class Spaces extends View {
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
-  // info: the space's agents (rows), whether they show (open), and whether one of the shown rows is the focused agent (lit).
+  // info: the space's agents (rows), whether it has agents or terminals (has), whether they show (open), and whether one of
+  // the shown rows is the focused agent or the terminal on screen (lit).
   row({ w, i, g, tree }, t, info) {
     const on = w.active;
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
@@ -596,7 +597,8 @@ export default class Spaces extends View {
           .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child(spaceAvatar(w.name))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).when(on, (el) => el.font_semibold()).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
-          .when(info.rows.length > 0, (el) => el.child(this.squares(w, info, t)).child(this.chevron(w, info, t))),
+          .when(info.rows.length > 0, (el) => el.child(this.squares(w, info, t)))
+          .when(info.has, (el) => el.child(this.chevron(w, info, t))),
       );
   }
 
@@ -646,23 +648,32 @@ export default class Spaces extends View {
       // A helper that needs you makes its agent need you; a helper's done is its own row's news.
       const rank = Math.max(RANK[a.status] ?? 0, ...subs.map((s) => { const st = kidStatus(s.t, listed); return RANK[st === "done" ? "idle" : st] ?? 0; }));
       if (!bySpace.has(a.space)) bySpace.set(a.space, []);
-      bySpace.get(a.space).push({ a, subs, rank, state: STATE[rank] ?? "idle", label });
+      bySpace.get(a.space).push({ a, subs, rank, state: STATE[rank] ?? "idle", label, program: a.program });
     }
-    for (const rows of bySpace.values()) {
-      // An automatic tab number says nothing: the program's name instead, with the number when two rows would read the same.
+    // An automatic tab number says nothing: the program's name instead, with the number when two rows would read the same.
+    const name = (rows) => {
       const numbered = rows.filter((x) => /^\d+$/.test(x.label)).length;
-      for (const x of rows) {
-        const prog = x.a.program?.name;
-        x.name = !/^\d+$/.test(x.label) || !prog ? x.label : numbered === 1 ? prog : `${prog} ${x.label}`;
-      }
+      for (const x of rows) x.name = !/^\d+$/.test(x.label) || !x.program?.name ? x.label : numbered === 1 ? x.program.name : `${x.program.name} ${x.label}`;
+    };
+    for (const rows of bySpace.values()) {
+      name(rows);
       rows.sort((x, y) => y.rank - x.rank || (y.a.since ?? 0) - (x.a.since ?? 0) || y.a.seq - x.a.seq);
     }
-    return { bySpace, listed };
+    // A space's tabs with no agent in them, in tab order: one row each. Tabs put away (tab.settle) stay out.
+    const withAgent = new Set(agents().map((a) => a.tab));
+    const terms = new Map();
+    for (const s of spaces()) {
+      const rows = (s.tabs ?? []).filter((tab) => !tab.settled && !withAgent.has(tab.id) && leads.has(tab.id))
+        .map((tab) => ({ tab, lead: leads.get(tab.id), program: leads.get(tab.id).program, label: title(tab, leads.get(tab.id)) }));
+      name(rows);
+      if (rows.length) terms.set(s.id, rows);
+    }
+    return { bySpace, listed, terms };
   }
 
   // Open while an agent in it is waiting, finished or working. A fold or an open by hand lasts until
-  // that changes; an agent that starts waiting opens a space folded by hand.
-  isOpen(id, rows) {
+  // that changes; an agent that starts waiting opens a space folded by hand. Terminals never open one.
+  isOpen(id, rows, terms) {
     const live = rows.some((x) => x.rank > RANK.idle);
     const waiting = rows.filter((x) => x.rank === RANK.blocked).length;
     const flipped = id in this.live && this.live[id] !== live;
@@ -670,24 +681,27 @@ export default class Spaces extends View {
     this.live[id] = live;
     this.waiting[id] = waiting;
     if (this.fold[id] && (flipped || asked)) { delete this.fold[id]; this.saveFold(); }
-    return rows.length > 0 && (this.fold[id] ? this.fold[id] === "open" : live);
+    return (rows.length > 0 || terms > 0) && (this.fold[id] ? this.fold[id] === "open" : live);
   }
 
   kidsOpen(x) {
     return x.subs.length > 0 && (this.kids.has(x.a.address) || x.subs.some((s) => kidStatus(s.t, this.model.listed) === "blocked"));
   }
 
-  // A space's row, then what shows of its agents: the live ones, the idle ones behind a count.
+  // A space's row, then what shows of it: the live agents, the idle ones behind a count, then its terminals.
   block(r, t, now) {
     const { w, tree } = r;
     const rows = this.model.bySpace.get(w.id) ?? [];
-    const open = this.isOpen(w.id, rows);
+    const terms = this.model.terms.get(w.id) ?? [];
+    const open = this.isOpen(w.id, rows, terms.length);
+    // A terminal's row is lit while its tab is the one on screen.
+    const shows = (x) => w.active && x.tab.active;
     const live = rows.filter((x) => x.rank > RANK.idle);
     const idle = rows.filter((x) => x.rank <= RANK.idle);
     const withIdle = !live.length || this.idleShown.has(w.id);
     const shown = open ? [...live, ...(withIdle ? idle : [])] : [];
     const indent = tree ? 17 : 0;
-    const els = [this.row(r, t, { rows, open, lit: shown.some((x) => x.a.focused) })];
+    const els = [this.row(r, t, { rows, open, has: rows.length + terms.length > 0, lit: shown.some((x) => x.a.focused) || (open && terms.some(shows)) })];
     if (!open && live.length) els.push(this.headline(w, live, t, now, indent));
     const add = (x) => {
       els.push(this.agentRow(x, t, now, indent));
@@ -703,6 +717,7 @@ export default class Spaces extends View {
         .child(svg(`mods/workspace-chrome/chevron-${withIdle ? "down" : "right"}.svg`).size(11).flex_none().text_color(t.dim)))
       .child(`${idle.length} idle`));
     shown.filter((x) => x.rank <= RANK.idle).forEach(add);
+    if (open) els.push(...terms.map((x) => this.termRow(x, shows(x), t, indent)));
     if (els.length > 1) els.push(div().h(6).flex_none());
     if (open) this.opened.push(w.id);
     return els;
@@ -729,7 +744,7 @@ export default class Spaces extends View {
   chevron(w, { open }, t) {
     return h_flex().id(`chevron-${w.id}`).size(20).flex_none().ml(-5).mr(-5).items_center().justify_center().rounded(5).text_color(t.dim)
       .hover((s) => s.bg(t.raised).text_color(t.foreground))
-      .tooltip(open ? "Fold" : "Show its agents")
+      .tooltip(open ? "Fold" : "Show its agents and terminals")
       .on_mouse_down("left", () => { this.squaresAt = Date.now(); })
       .child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(11).flex_none());
   }
@@ -788,6 +803,17 @@ export default class Spaces extends View {
       .when(Boolean(a.since), (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - a.since))))
       // Last, under the squares and the arrow: its state, and nothing while it's idle.
       .child(a.status === "idle" ? div().w(14).flex_none() : this.status(t, a.status, 14));
+  }
+
+  // A tab with no agent in it: what runs there and its name. A click goes to it.
+  termRow(x, on, t, indent) {
+    return h_flex().id(`term-${x.tab.id}`).pl(8 + indent).pr(8).h(26).flex_none().rounded(8).items_center().gap(9).cursor_pointer()
+      .when(on, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => run("pane.focus", { pane: x.lead.pane }))
+      // A plain shell gets this mod's boxed prompt: Herdr's bare one reads like the fold arrows above it.
+      .child(this.icon(x.program?.shell ? null : x.program, t.dim, "mods/cc-spaces/shell.svg"))
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(on ? t.foreground : t.muted).child(x.name));
   }
 
   // A helper under its agent. One with a pane is gone to; one without is peeked at.
@@ -866,7 +892,7 @@ export default class Spaces extends View {
       .child(h_flex().h(31).flex_none().pl(16).pr(10).gap(2).items_center().text_size(11.5).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child(div().flex_1().child("Spaces")))
-        .when(!collapsed && key.length > 0, el => el.child(div().id("fold-all").size(26).flex_none().flex().items_center().justify_center().rounded(6)
+        .when(!collapsed && (key.length > 0 || opened.length > 0), el => el.child(div().id("fold-all").size(26).flex_none().flex().items_center().justify_center().rounded(6)
           .hover(s => s.bg(t.hover).text_color(t.foreground))
           .tooltip(opened.length ? "Fold every space" : "Show the spaces with live agents")
           .on_click((_e, cx) => {
