@@ -96,6 +96,7 @@ export default class CcStatus extends View {
     this.standupPath = `${appHome()}/data/cc-standup/standup.json`;
     this.standupBusy = false;
     this.handled.standup = shared("cc.standup.request") ?? 0;
+    this.handled.usage = shared("cc.usage.request") ?? 0;
     this.handled.standupAction = shared("cc.standup.action")?.at ?? 0;
     this.su = {};
     this.suQueue = Promise.resolve();
